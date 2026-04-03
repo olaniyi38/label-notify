@@ -16,6 +16,12 @@ jobs:
     steps:
       - name: Check out repository
         uses: actions/checkout@v4
+        with:
+          fetch-depth: 1
+          sparse-checkout: |
+            .github/scripts
+            package.json
+            tsconfig.json
 
       - name: Set up Node.js
         uses: actions/setup-node@v4
