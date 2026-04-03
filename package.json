@@ -1,0 +1,13 @@
+{
+  "name": "label-notify",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "notify:pr-label": "tsx .github/scripts/pr-label-notifier.ts"
+  },
+  "devDependencies": {
+    "@types/node": "^24.5.2",
+    "tsx": "^4.20.5",
+    "typescript": "^5.9.2"
+  }
+}
