@@ -7,11 +7,58 @@ type PullRequestLabeledEvent = {
   };
   pull_request?: {
     number?: number;
+    user?: {
+      login?: string;
+    };
+    requested_reviewers?: Array<{
+      login?: string;
+    }>;
   };
 };
 
-const labelRecipients: Record<string, string[]> = {
-  bug: ["@sodiq38"],
+type NotificationTarget = "author" | "reviewers";
+
+type LabelNotification = {
+  notify: NotificationTarget;
+  message: (recipients: string[]) => string;
+};
+
+const labelNotifications: Record<string, LabelNotification> = {
+  reviewed: {
+    notify: "author",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR has been reviewed and is ready for your attention.`,
+  },
+  "ready to merge": {
+    notify: "author",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR is marked ready to merge.`,
+  },
+  "in-review": {
+    notify: "author",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR is now in review.`,
+  },
+  question: {
+    notify: "author",
+    message: (recipients) =>
+      `${recipients.join(" ")}, there is a question on this PR. Please follow up here.`,
+  },
+  "requires review": {
+    notify: "reviewers",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR is waiting for review. Please take a look.`,
+  },
+  "requires-review": {
+    notify: "reviewers",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR is waiting for review. Please take a look.`,
+  },
+  blocked: {
+    notify: "author",
+    message: (recipients) =>
+      `${recipients.join(" ")}, this PR is currently blocked.`,
+  },
 };
 
 const eventPath = process.env.GITHUB_EVENT_PATH;
@@ -39,21 +86,28 @@ console.log(JSON.stringify(payload, null, 2));
 const action = payload.action;
 const label = payload.label?.name;
 const prNumber = payload.pull_request?.number;
+const prAuthorLogin = payload.pull_request?.user?.login;
+const requestedReviewers =
+  payload.pull_request?.requested_reviewers
+    ?.map((reviewer) => reviewer.login)
+    .filter((login): login is string => Boolean(login)) ?? [];
 
 if (action !== "labeled") {
   console.log(`Skipping unsupported action: ${action ?? "unknown"}`);
   process.exit(0);
 }
 
-if (!label || !prNumber) {
-  console.log("Missing label or pull request number in event payload");
+if (!label || !prNumber || !prAuthorLogin) {
+  console.log(
+    "Missing label, pull request number, or pull request author in event payload",
+  );
   process.exit(0);
 }
 
-const recipients = labelRecipients[label];
+const notification = labelNotifications[label];
 
-if (!recipients || recipients.length === 0) {
-  console.log(`No recipients configured for label: ${label}`);
+if (!notification) {
+  console.log(`No notification configured for label: ${label}`);
   process.exit(0);
 }
 
@@ -63,7 +117,17 @@ if (!owner || !repo) {
   throw new Error(`Invalid GITHUB_REPOSITORY value: ${repository}`);
 }
 
-const body = `Tagging ${recipients.join(" ")} because the \`${label}\` label was added.`;
+const recipients =
+  notification.notify === "author"
+    ? [`@${prAuthorLogin}`]
+    : requestedReviewers.map((login) => `@${login}`);
+
+if (recipients.length === 0) {
+  console.log(`No ${notification.notify} available to notify for label: ${label}`);
+  process.exit(0);
+}
+
+const body = notification.message(recipients);
 
 const response = await fetch(
   `https://api.github.com/repos/${owner}/${repo}/issues/${prNumber}/comments`,
